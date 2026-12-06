@@ -38,6 +38,7 @@ import {
 import {
   Animated as NativeAnimated,
   type ColorValue,
+  Easing,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -126,11 +127,12 @@ import { environmentPresentations } from "../../state/presentation";
 import { orchestrationEnvironment } from "../../state/orchestration";
 import { useEnvironmentQuery } from "../../state/query";
 import { useLinkedEnvironments } from "../../state/peerLinks";
-import { startShimmerSteps } from "./work-shimmer-steps";
 import { useMcpServerIcon } from "./McpServerIconsContext";
 
 const SHIMMER_WIDTH = 72;
 const SHIMMER_ICON_AND_GAP_WIDTH = 30;
+const SHIMMER_SWEEP_MS = 1_350;
+const SHIMMER_PAUSE_MS = 1_450;
 export const THREAD_DISCLOSURE_TRANSITION_MS = 180;
 const WORK_LOG_LAYOUT_TRANSITION = LinearTransition.duration(THREAD_DISCLOSURE_TRANSITION_MS);
 const WORK_LOG_DETAIL_ENTER_TRANSITION = FadeIn.duration(140);
@@ -305,11 +307,31 @@ export function ShimmeringWorkContent(props: {
   // Uses a native Animated value instead of Reanimated, whose per-frame commits
   // starve React's while commit pausing is disabled (package.json). See
   // docs/internals/16_performance-regressions.md.
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- steps the native shimmer value on timers while visible and active, and stops them on cleanup
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- drives the native shimmer loop while visible and active, and stops it on cleanup
   useEffect(() => {
     progress.setValue(0);
     if (contentWidth <= 0 || reducedMotion || !appIsActive || !screenIsFocused) return;
-    return startShimmerSteps(progress);
+    const animation = NativeAnimated.loop(
+      NativeAnimated.sequence([
+        NativeAnimated.timing(progress, {
+          toValue: 1,
+          duration: SHIMMER_SWEEP_MS,
+          easing: Easing.linear,
+          useNativeDriver: true,
+        }),
+        NativeAnimated.delay(SHIMMER_PAUSE_MS),
+        NativeAnimated.timing(progress, {
+          toValue: 0,
+          duration: 0,
+          useNativeDriver: true,
+        }),
+      ]),
+    );
+    animation.start();
+    return () => {
+      animation.stop();
+      progress.setValue(0);
+    };
   }, [appIsActive, contentWidth, progress, reducedMotion, screenIsFocused]);
 
   // The React Compiler memoizes these, so re-renders don't rebuild the native
